@@ -346,7 +346,7 @@ public class DriverServiceImpl implements DriverService {
         }
 
         DriverVehicleInfo vehicleInfo = null;
-        if (driver.getVehicle() != null) {
+        if (driver.getVehicle() != null && !Boolean.TRUE.equals(driver.getVehicle().getIsDeleted())) {
             Vehicle veh = driver.getVehicle();
             vehicleInfo = DriverVehicleInfo.builder()
                     .id(veh.getId())

@@ -24,6 +24,8 @@ public interface DriverRepository extends JpaRepository<Driver, String> {
     Optional<Driver> findByStaffAccountIdAndIsDeletedFalse(String accountId);
 
     Optional<Driver> findByVehicleIdAndIsDeletedFalse(String vehicleId);
+
+    List<Driver> findAllByVehicleId(String vehicleId);
 }
 
 

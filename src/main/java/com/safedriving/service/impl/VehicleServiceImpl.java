@@ -3,16 +3,21 @@ package com.safedriving.service.impl;
 import com.safedriving.dto.request.AssignDriverRequest;
 import com.safedriving.dto.request.VehicleRequest;
 import com.safedriving.dto.response.VehicleResponse;
+import com.safedriving.entity.Assignment;
 import com.safedriving.entity.Device;
 import com.safedriving.entity.Driver;
 import com.safedriving.entity.Staff;
+import com.safedriving.entity.Trip;
 import com.safedriving.entity.Vehicle;
 import com.safedriving.entity.VehicleType;
+import com.safedriving.entity.enums.TripStatus;
 import com.safedriving.entity.enums.VehicleStatus;
 import com.safedriving.exception.BadRequestException;
 import com.safedriving.exception.ResourceNotFoundException;
+import com.safedriving.repository.AssignmentRepository;
 import com.safedriving.repository.DeviceRepository;
 import com.safedriving.repository.DriverRepository;
+import com.safedriving.repository.TripRepository;
 import com.safedriving.repository.VehicleRepository;
 import com.safedriving.repository.VehicleTypeRepository;
 import com.safedriving.service.VehicleService;
@@ -40,6 +45,8 @@ public class VehicleServiceImpl implements VehicleService {
     private final VehicleTypeRepository vehicleTypeRepository;
     private final DriverRepository driverRepository;
     private final DeviceRepository deviceRepository;
+    private final TripRepository tripRepository;
+    private final AssignmentRepository assignmentRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -140,9 +147,90 @@ public class VehicleServiceImpl implements VehicleService {
         Vehicle vehicle = vehicleRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phương tiện với ID: " + id));
 
+        List<Trip> vehicleTrips = tripRepository.findByVehicleIdAndIsDeletedFalseOrderByStartTimeDesc(id);
+        validateNoActiveTripsOnVehicle(vehicleTrips);
+
+        List<Driver> linkedDrivers = driverRepository.findAllByVehicleId(id);
+        validateNoActiveDriverAssignmentsForVehicle(linkedDrivers, id);
+
+        unlinkVehicleFromUnassignedTrips(vehicleTrips);
+        unlinkVehicleFromDrivers(linkedDrivers);
+
         vehicle.setIsDeleted(true);
         vehicleRepository.save(vehicle);
         log.info("🗑️ Đã xóa mềm phương tiện ID: {}", id);
+    }
+
+    private void validateNoActiveTripsOnVehicle(List<Trip> vehicleTrips) {
+        if (vehicleTrips == null || vehicleTrips.isEmpty()) {
+            return;
+        }
+        for (Trip trip : vehicleTrips) {
+            if (trip.getStatus() == TripStatus.IN_PROGRESS) {
+                throw new BadRequestException(
+                        "Không thể xóa phương tiện đang thực hiện chuyến đi (IN_PROGRESS).");
+            }
+            if (trip.getStatus() == TripStatus.ASSIGNED) {
+                throw new BadRequestException(
+                        "Không thể xóa phương tiện đang có phân công chuyến đi chưa hoàn thành (ASSIGNED). Vui lòng hủy hoặc chuyển phân công trước.");
+            }
+        }
+    }
+
+    private void validateNoActiveDriverAssignmentsForVehicle(List<Driver> linkedDrivers, String vehicleId) {
+        if (linkedDrivers == null || linkedDrivers.isEmpty()) {
+            return;
+        }
+        for (Driver driver : linkedDrivers) {
+            if (Boolean.TRUE.equals(driver.getIsDeleted())) {
+                continue;
+            }
+            List<Assignment> assignments = assignmentRepository.findByDriverIdAndIsDeletedFalse(driver.getId());
+            if (assignments == null || assignments.isEmpty()) {
+                continue;
+            }
+            for (Assignment assignment : assignments) {
+                Trip trip = assignment.getTrip();
+                if (trip == null || Boolean.TRUE.equals(trip.getIsDeleted())) {
+                    continue;
+                }
+                boolean usesThisVehicle = trip.getVehicle() == null || vehicleId.equals(trip.getVehicle().getId());
+                if (!usesThisVehicle) {
+                    continue;
+                }
+                if (trip.getStatus() == TripStatus.IN_PROGRESS) {
+                    throw new BadRequestException(
+                            "Không thể xóa phương tiện đang thực hiện chuyến đi (IN_PROGRESS).");
+                }
+                if (trip.getStatus() != TripStatus.COMPLETED && trip.getStatus() != TripStatus.CANCELLED) {
+                    throw new BadRequestException(
+                            "Không thể xóa phương tiện đang có phân công chuyến đi chưa hoàn thành. Vui lòng hủy hoặc chuyển phân công trước.");
+                }
+            }
+        }
+    }
+
+    private void unlinkVehicleFromUnassignedTrips(List<Trip> vehicleTrips) {
+        if (vehicleTrips == null || vehicleTrips.isEmpty()) {
+            return;
+        }
+        List<Trip> tripsToUpdate = vehicleTrips.stream()
+                .filter(trip -> trip.getStatus() == TripStatus.PLANNED || trip.getStatus() == TripStatus.REASSIGN_REQUIRED)
+                .peek(trip -> trip.setVehicle(null))
+                .toList();
+        if (!tripsToUpdate.isEmpty()) {
+            tripRepository.saveAll(tripsToUpdate);
+            log.info("Đã hủy liên kết phương tiện khỏi {} chuyến đi chưa phân công", tripsToUpdate.size());
+        }
+    }
+
+    private void unlinkVehicleFromDrivers(List<Driver> linkedDrivers) {
+        if (linkedDrivers == null || linkedDrivers.isEmpty()) {
+            return;
+        }
+        linkedDrivers.forEach(driver -> driver.setVehicle(null));
+        driverRepository.saveAll(linkedDrivers);
+        log.info("Đã hủy phân công phương tiện khỏi {} tài xế", linkedDrivers.size());
     }
 
     @Override
