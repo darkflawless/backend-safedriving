@@ -176,8 +176,8 @@ public class AssignmentServiceImpl implements AssignmentService {
         Driver driver = driverRepository.findById(request.getDriverId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài xế ID: " + request.getDriverId()));
 
-        // Kiểm tra tài xế đã được gán phương tiện trong hồ sơ chưa
-        if (driver.getVehicle() == null) {
+        // Kiểm tra tài xế đã được gán phương tiện hợp lệ trong hồ sơ chưa
+        if (driver.getVehicle() == null || Boolean.TRUE.equals(driver.getVehicle().getIsDeleted())) {
             throw new BadRequestException("Tài xế này chưa được gán phương tiện! Vui lòng gán xe cho tài xế trước khi phân công chuyến đi.");
         }
 
@@ -227,8 +227,8 @@ public class AssignmentServiceImpl implements AssignmentService {
             throw new BadRequestException("Chuyến đi đang trong quá trình thực hiện, không thể cập nhật phân công.");
         }
 
-        // Kiểm tra tài xế đã được gán phương tiện trong hồ sơ chưa
-        if (driver.getVehicle() == null) {
+        // Kiểm tra tài xế đã được gán phương tiện hợp lệ trong hồ sơ chưa
+        if (driver.getVehicle() == null || Boolean.TRUE.equals(driver.getVehicle().getIsDeleted())) {
             throw new BadRequestException("Tài xế này chưa được gán phương tiện! Vui lòng gán xe cho tài xế trước khi phân công chuyến đi.");
         }
 
@@ -312,7 +312,8 @@ public class AssignmentServiceImpl implements AssignmentService {
         if (trip != null && trip.getVehicle() != null) {
             vehiclePlate = trip.getVehicle().getPlateNumber();
             vehicleId = trip.getVehicle().getId();
-        } else if (driver != null && driver.getVehicle() != null) {
+        } else if (driver != null && driver.getVehicle() != null
+                && !Boolean.TRUE.equals(driver.getVehicle().getIsDeleted())) {
             vehiclePlate = driver.getVehicle().getPlateNumber();
             vehicleId = driver.getVehicle().getId();
         }

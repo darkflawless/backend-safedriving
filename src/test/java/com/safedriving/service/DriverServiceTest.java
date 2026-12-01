@@ -302,6 +302,18 @@ class DriverServiceTest {
     }
 
     @Test
+    @DisplayName("getAllDrivers - Bỏ qua xe đã xóa mềm khi trả thông tin xe được giao")
+    void getAllDrivers_IgnoresSoftDeletedVehicle() {
+        testVehicle.setIsDeleted(true);
+        when(driverRepository.findByIsDeletedFalse()).thenReturn(List.of(testDriver));
+
+        List<DriverResponse> responses = driverService.getAllDrivers();
+
+        assertEquals(1, responses.size());
+        assertNull(responses.get(0).getVehicle());
+    }
+
+    @Test
     @DisplayName("deleteDriver - Xóa mềm tài xế thành công")
     void deleteDriver_Success() {
         when(driverRepository.findByIdAndIsDeletedFalse("driver-1")).thenReturn(Optional.of(testDriver));
