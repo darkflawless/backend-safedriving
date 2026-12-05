@@ -32,5 +32,6 @@ public class AssignmentResponse {
     private LocalDateTime plannedEndTime;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
+    private boolean canResumeWithoutVerification;
     private String note;
 }

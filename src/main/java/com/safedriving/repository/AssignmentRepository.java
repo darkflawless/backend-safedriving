@@ -17,5 +17,7 @@ public interface AssignmentRepository extends JpaRepository<Assignment, String> 
     List<Assignment> findByTripIdAndIsDeletedFalse(String tripId);
 
     List<Assignment> findByDriverIdAndIsDeletedFalse(String driverId);
+
+    List<Assignment> findByDriverIdAndIsDeletedFalseAndTripIsDeletedFalse(String driverId);
 }
 
