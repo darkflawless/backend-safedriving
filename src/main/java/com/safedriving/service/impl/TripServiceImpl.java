@@ -32,6 +32,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -83,6 +85,12 @@ public class TripServiceImpl implements TripService {
     @Override
     @Transactional
     public TripResponse createTrip(TripRequest request) {
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        LocalDateTime plannedStart = request.getPlannedStartTime() != null ? request.getPlannedStartTime() : now;
+        if (plannedStart.isBefore(now.truncatedTo(ChronoUnit.MINUTES))) {
+            throw new BadRequestException("Giờ xuất phát dự kiến phải từ phút hiện tại trở đi.");
+        }
+
         Vehicle vehicle = null;
         if (request.getVehicleId() != null && !request.getVehicleId().isBlank()) {
             vehicle = vehicleRepository.findByIdAndIsDeletedFalse(request.getVehicleId())
@@ -114,8 +122,7 @@ public class TripServiceImpl implements TripService {
                 .distanceKm(request.getDistanceKm() != null && request.getDistanceKm() > 0
                         ? request.getDistanceKm()
                         : (route != null && route.getDistanceKm() != null ? route.getDistanceKm() : 0.0))
-                .plannedStartTime(
-                        request.getPlannedStartTime() != null ? request.getPlannedStartTime() : LocalDateTime.now())
+                .plannedStartTime(plannedStart)
                 .plannedEndTime(request.getPlannedEndTime())
                 .note(request.getNote())
                 .isDeleted(false)
@@ -210,8 +217,13 @@ public class TripServiceImpl implements TripService {
     @Override
     @Transactional
     public void deleteTrip(String id) {
-        Trip trip = tripRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chuyến đi với ID: " + id));
+        Trip trip = findTripForUpdate(id);
+        if (trip.getStatus() == TripStatus.IN_PROGRESS) {
+            throw new BadRequestException("Không thể xóa chuyến đi đang di chuyển. Hãy kết thúc chuyến đi trước.");
+        }
+
+        List<Assignment> assignments = assignmentRepository.findByTripIdAndIsDeletedFalse(id);
+        assignments.forEach(assignment -> assignment.setIsDeleted(true));
         trip.setIsDeleted(true);
         tripRepository.save(trip);
         log.info("Đã xóa mềm chuyến đi: id={}", id);
@@ -220,11 +232,16 @@ public class TripServiceImpl implements TripService {
     @Override
     @Transactional
     public TripResponse startTrip(String id) {
-        Trip trip = tripRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chuyến đi với ID: " + id));
+        Trip trip = findTripForUpdate(id);
+        if (trip.getStatus() == TripStatus.IN_PROGRESS) {
+            return mapToResponse(trip);
+        }
+        if (trip.getStatus() != TripStatus.PLANNED && trip.getStatus() != TripStatus.ASSIGNED) {
+            throw new BadRequestException("Chuyến đi ở trạng thái hiện tại không thể bắt đầu.");
+        }
 
         trip.setStatus(TripStatus.IN_PROGRESS);
-        trip.setStartTime(LocalDateTime.now());
+        trip.setStartTime(LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
 
         // Cập nhật trạng thái xe sang IN_SERVICE
         if (trip.getVehicle() != null) {
@@ -241,11 +258,16 @@ public class TripServiceImpl implements TripService {
     @Override
     @Transactional
     public TripResponse endTrip(String id, Double finalDistanceKm) {
-        Trip trip = tripRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chuyến đi với ID: " + id));
+        Trip trip = findTripForUpdate(id);
+        if (trip.getStatus() == TripStatus.COMPLETED) {
+            return mapToResponse(trip);
+        }
+        if (trip.getStatus() != TripStatus.IN_PROGRESS) {
+            throw new BadRequestException("Chỉ có thể kết thúc chuyến đi đang chạy.");
+        }
 
         trip.setStatus(TripStatus.COMPLETED);
-        trip.setEndTime(LocalDateTime.now());
+        trip.setEndTime(LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
 
         if (finalDistanceKm != null && finalDistanceKm > 0) {
             trip.setDistanceKm(finalDistanceKm);
@@ -266,6 +288,11 @@ public class TripServiceImpl implements TripService {
         log.info("Tài xế đã kết thúc chuyến đi: id={}, endTime={}, distanceKm={}", saved.getId(), saved.getEndTime(),
                 saved.getDistanceKm());
         return mapToResponse(saved);
+    }
+
+    private Trip findTripForUpdate(String id) {
+        return tripRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chuyến đi với ID: " + id));
     }
 
     @Override
