@@ -40,10 +40,6 @@ public class Vehicle extends BaseUuidEntity {
     @lombok.Builder.Default
     private VehicleStatus status = VehicleStatus.AVAILABLE;
 
-    @ManyToOne
-    @JoinColumn(name = "device_id")
-    private Device device;
-
     private Double odometerKm;
 
     @lombok.Builder.Default

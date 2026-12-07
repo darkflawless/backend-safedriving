@@ -137,9 +137,7 @@ public class ShiftServiceImpl implements ShiftService {
         String sIdShort = sessionId.length() >= 8 ? sessionId.substring(0, 8) : sessionId;
         String clientId = String.format("DRIVERGUARD_%s_%s_%s", vIdShort, sIdShort, randomSuffix);
 
-        String deviceId = (vehicle != null && vehicle.getDevice() != null && vehicle.getDevice().getSerialNumber() != null)
-                ? vehicle.getDevice().getSerialNumber()
-                : vehicleId;
+        String deviceId = vehicleId;
 
         MqttConfigResponse mqttConfig = MqttConfigResponse.builder()
                 .brokerEndpoint(brokerUrl)

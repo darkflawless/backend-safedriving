@@ -49,9 +49,4 @@ public class VehicleRequest {
     @JsonProperty("odometer_km")
     @Schema(description = "Số ODO hiển thị (km)", example = "15420.5")
     private Double odometerKm;
-
-    @JsonAlias({"device_id", "deviceId"})
-    @JsonProperty("device_id")
-    @Schema(description = "ID thiết bị giám sát trên xe (tuỳ chọn)")
-    private String deviceId;
 }

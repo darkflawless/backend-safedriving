@@ -8,7 +8,6 @@ import com.safedriving.entity.enums.TripStatus;
 import com.safedriving.entity.enums.VehicleStatus;
 import com.safedriving.exception.BadRequestException;
 import com.safedriving.repository.AssignmentRepository;
-import com.safedriving.repository.DeviceRepository;
 import com.safedriving.repository.DriverRepository;
 import com.safedriving.repository.TripRepository;
 import com.safedriving.repository.VehicleRepository;
@@ -46,9 +45,6 @@ class VehicleServiceTest {
 
     @Mock
     private DriverRepository driverRepository;
-
-    @Mock
-    private DeviceRepository deviceRepository;
 
     @Mock
     private TripRepository tripRepository;

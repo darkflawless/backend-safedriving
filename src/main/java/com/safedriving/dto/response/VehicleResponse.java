@@ -32,9 +32,6 @@ public class VehicleResponse {
 
     private VehicleStatus status;
 
-    @JsonProperty("device_id")
-    private String deviceId;
-
     @JsonProperty("odometer_km")
     private Double odometerKm;
 
@@ -63,11 +60,6 @@ public class VehicleResponse {
     @JsonProperty("odometerKm")
     public Double getOdometerKmCamel() {
         return odometerKm;
-    }
-
-    @JsonProperty("deviceId")
-    public String getDeviceIdCamel() {
-        return deviceId;
     }
 
     @JsonProperty("assignedDriverId")

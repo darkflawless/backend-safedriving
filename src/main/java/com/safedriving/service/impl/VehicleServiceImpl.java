@@ -4,7 +4,6 @@ import com.safedriving.dto.request.AssignDriverRequest;
 import com.safedriving.dto.request.VehicleRequest;
 import com.safedriving.dto.response.VehicleResponse;
 import com.safedriving.entity.Assignment;
-import com.safedriving.entity.Device;
 import com.safedriving.entity.Driver;
 import com.safedriving.entity.Staff;
 import com.safedriving.entity.Trip;
@@ -15,7 +14,6 @@ import com.safedriving.entity.enums.VehicleStatus;
 import com.safedriving.exception.BadRequestException;
 import com.safedriving.exception.ResourceNotFoundException;
 import com.safedriving.repository.AssignmentRepository;
-import com.safedriving.repository.DeviceRepository;
 import com.safedriving.repository.DriverRepository;
 import com.safedriving.repository.TripRepository;
 import com.safedriving.repository.VehicleRepository;
@@ -44,7 +42,6 @@ public class VehicleServiceImpl implements VehicleService {
     private final VehicleRepository vehicleRepository;
     private final VehicleTypeRepository vehicleTypeRepository;
     private final DriverRepository driverRepository;
-    private final DeviceRepository deviceRepository;
     private final TripRepository tripRepository;
     private final AssignmentRepository assignmentRepository;
 
@@ -78,12 +75,6 @@ public class VehicleServiceImpl implements VehicleService {
         VehicleType vehicleType = vehicleTypeRepository.findById(request.getVehicleTypeId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy loại xe ID: " + request.getVehicleTypeId()));
 
-        Device device = null;
-        if (request.getDeviceId() != null && !request.getDeviceId().isBlank()) {
-            device = deviceRepository.findByIdAndIsDeletedFalse(request.getDeviceId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thiết bị với ID: " + request.getDeviceId()));
-        }
-
         Vehicle vehicle = Vehicle.builder()
                 .plateNumber(request.getPlateNumber().trim().toUpperCase())
                 .vin(request.getVin())
@@ -91,7 +82,6 @@ public class VehicleServiceImpl implements VehicleService {
                 .vehicleType(vehicleType)
                 .status(request.getStatus() != null ? request.getStatus() : VehicleStatus.AVAILABLE)
                 .odometerKm(request.getOdometerKm() != null ? request.getOdometerKm() : 0.0)
-                .device(device)
                 .isDeleted(false)
                 .build();
 
@@ -114,16 +104,6 @@ public class VehicleServiceImpl implements VehicleService {
         VehicleType vehicleType = vehicleTypeRepository.findById(request.getVehicleTypeId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy loại xe ID: " + request.getVehicleTypeId()));
 
-        Device device = vehicle.getDevice();
-        if (request.getDeviceId() != null) {
-            if (request.getDeviceId().isBlank()) {
-                device = null;
-            } else {
-                device = deviceRepository.findByIdAndIsDeletedFalse(request.getDeviceId())
-                        .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thiết bị với ID: " + request.getDeviceId()));
-            }
-        }
-
         vehicle.setPlateNumber(formattedPlate);
         vehicle.setVin(request.getVin());
         vehicle.setCapacity(request.getCapacity() != null ? request.getCapacity() : vehicleType.getCapacity());
@@ -134,7 +114,6 @@ public class VehicleServiceImpl implements VehicleService {
         if (request.getOdometerKm() != null) {
             vehicle.setOdometerKm(request.getOdometerKm());
         }
-        vehicle.setDevice(device);
 
         Vehicle updated = vehicleRepository.save(vehicle);
         log.info("✅ Đã cập nhật phương tiện: {} (ID: {})", updated.getPlateNumber(), updated.getId());
@@ -276,7 +255,6 @@ public class VehicleServiceImpl implements VehicleService {
 
         Short typeId = (vehicle.getVehicleType() != null) ? vehicle.getVehicleType().getId() : null;
         String typeName = (vehicle.getVehicleType() != null) ? vehicle.getVehicleType().getName() : null;
-        String deviceId = (vehicle.getDevice() != null) ? vehicle.getDevice().getId() : null;
 
         return VehicleResponse.builder()
                 .id(vehicle.getId())
@@ -286,7 +264,6 @@ public class VehicleServiceImpl implements VehicleService {
                 .vehicleTypeId(typeId)
                 .vehicleTypeName(typeName)
                 .status(vehicle.getStatus())
-                .deviceId(deviceId)
                 .odometerKm(vehicle.getOdometerKm())
                 .assignedDriverId(driverId)
                 .assignedDriverName(driverName)
