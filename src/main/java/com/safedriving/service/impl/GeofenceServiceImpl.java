@@ -44,7 +44,8 @@ public class GeofenceServiceImpl implements GeofenceService {
     private final MqttPublisherService mqttPublisherService;
     private final ObjectMapper objectMapper;
 
-    // Cooldown 15 giây cho mỗi cặp (vehicleId, blackspotId) để tránh spam liên tục nhưng vẫn phản hồi nhanh khi demo
+    // Cooldown 15 giây cho mỗi cặp (vehicleId, blackspotId) để tránh spam liên tục
+    // nhưng vẫn phản hồi nhanh khi demo
     private final Map<String, Long> alertCooldownMap = new ConcurrentHashMap<>();
     private static final long COOLDOWN_MS = 15_000L;
 
@@ -70,8 +71,7 @@ public class GeofenceServiceImpl implements GeofenceService {
         for (AccidentBlackspot spot : blackspots) {
             double distanceMeters = HaversineUtil.calculateDistanceMeters(
                     currentLat, currentLng,
-                    spot.getLatitude(), spot.getLongitude()
-            );
+                    spot.getLatitude(), spot.getLongitude());
 
             double radius = spot.getRadiusMeters() != null ? spot.getRadiusMeters() : 200.0;
 
@@ -88,7 +88,7 @@ public class GeofenceServiceImpl implements GeofenceService {
     }
 
     private void triggerBlackspotAlert(String vehicleId, AccidentBlackspot spot, double distanceMeters,
-                                       double currentLat, double currentLng, Double speedKmh) {
+            double currentLat, double currentLng, Double speedKmh) {
         log.warn("🚨 [GEOFENCE TRIGGER] Xe {} đã tiến vào vùng nguy hiểm: {} (Khoảng cách: {}m <= Bán kính: {}m)",
                 vehicleId, spot.getName(), Math.round(distanceMeters), Math.round(spot.getRadiusMeters()));
 
@@ -149,8 +149,9 @@ public class GeofenceServiceImpl implements GeofenceService {
         alertPayload.put("speed_kmh", speedKmh);
         alertPayload.put("description", spot.getDescription());
         alertPayload.put("feedback_count", spot.getFeedbackCount());
-        alertPayload.put("message", String.format("CẢNH BÁO: Sắp tới điểm đen tai nạn '%s' (cách %dm)! Chú ý giảm tốc độ.",
-                spot.getName(), Math.round(distanceMeters)));
+        alertPayload.put("message",
+                String.format("CẢNH BÁO: Sắp tới điểm đen tai nạn '%s' (cách %dm)! Chú ý giảm tốc độ.",
+                        spot.getName(), Math.round(distanceMeters)));
         alertPayload.put("timestamp", System.currentTimeMillis());
 
         try {
