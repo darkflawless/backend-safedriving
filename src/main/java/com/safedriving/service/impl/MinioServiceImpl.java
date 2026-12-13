@@ -41,6 +41,10 @@ public class MinioServiceImpl implements MinioService {
     @Value("${minio.expiry-seconds:3600}")
     private int expirySeconds;
 
+    // Dia chi trinh duyet dung de xem anh (vd https://api.doantn.id.vn qua Caddy). Trong thi dung endpoint.
+    @Value("${minio.public-url:}")
+    private String publicBaseUrl;
+
     private MinioClient minioClient;
 
     @PostConstruct
@@ -122,8 +126,7 @@ public class MinioServiceImpl implements MinioService {
                             .build()
             );
 
-            String cleanEndpoint = endpoint.replaceAll("/+$", "");
-            String publicUrl = String.format("%s/%s/%s", cleanEndpoint, bucketName, objectName);
+            String publicUrl = buildPublicUrl(objectName);
 
             return PresignedUrlResponse.builder()
                     .uploadUrl(uploadUrl)
@@ -174,8 +177,7 @@ public class MinioServiceImpl implements MinioService {
                             .build()
             );
 
-            String cleanEndpoint = endpoint.replaceAll("/+$", "");
-            String publicUrl = String.format("%s/%s/%s", cleanEndpoint, bucketName, objectName);
+            String publicUrl = buildPublicUrl(objectName);
             log.info("📸 Đã lưu thành công snapshot lên MinIO S3: {}", publicUrl);
             return publicUrl;
 
@@ -185,5 +187,10 @@ public class MinioServiceImpl implements MinioService {
             log.error("Lỗi khi upload file lên MinIO: {}", e.getMessage(), e);
             throw new BadRequestException("Không thể lưu hình ảnh snapshot: " + e.getMessage());
         }
+    }
+
+    private String buildPublicUrl(String objectName) {
+        String base = (publicBaseUrl != null && !publicBaseUrl.isBlank()) ? publicBaseUrl : endpoint;
+        return String.format("%s/%s/%s", base.replaceAll("/+$", ""), bucketName, objectName);
     }
 }
