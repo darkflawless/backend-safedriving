@@ -69,6 +69,10 @@ public class SafetyAlertLog extends BaseUuidEntity {
     @Column(name = "snapshot_url", columnDefinition = "TEXT")
     private String snapshotUrl;
 
+    // Mã duy nhất do App sinh cho mỗi cảnh báo: chống ghi trùng khi MQTT QoS 1 giao lại cùng một tin
+    @Column(name = "event_id", unique = true, length = 64)
+    private String eventId;
+
     @Builder.Default
     @Column(name = "is_synced")
     private Boolean isSynced = true;

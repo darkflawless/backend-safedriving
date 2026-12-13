@@ -1,16 +1,12 @@
 package com.safedriving.service.impl;
 
-import com.safedriving.dto.request.PresignedUrlRequest;
-import com.safedriving.dto.response.PresignedUrlResponse;
 import com.safedriving.exception.BadRequestException;
 import com.safedriving.service.MinioService;
 import io.minio.BucketExistsArgs;
-import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.SetBucketPolicyArgs;
-import io.minio.http.Method;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,7 +16,6 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -37,9 +32,6 @@ public class MinioServiceImpl implements MinioService {
 
     @Value("${minio.bucket-name:driverguard-media}")
     private String bucketName;
-
-    @Value("${minio.expiry-seconds:3600}")
-    private int expirySeconds;
 
     // Dia chi trinh duyet dung de xem anh (vd https://api.doantn.id.vn qua Caddy). Trong thi dung endpoint.
     @Value("${minio.public-url:}")
@@ -90,53 +82,6 @@ public class MinioServiceImpl implements MinioService {
             }
         } catch (Exception e) {
             log.warn("⚠️ Không thể kết nối hoặc khởi tạo MinIO Bucket '{}': {}. Sẽ thử lại khi có request.", bucketName, e.getMessage());
-        }
-    }
-
-    @Override
-    public PresignedUrlResponse generatePresignedUploadUrl(PresignedUrlRequest request) {
-        try {
-            if (minioClient == null) {
-                init();
-            }
-
-            String folder = (request.getFolder() != null && !request.getFolder().isBlank())
-                    ? request.getFolder().replaceAll("^/+|/+$", "")
-                    : "snapshots";
-
-            String originalName = request.getFilename();
-            String extension = "";
-            int dotIndex = originalName.lastIndexOf('.');
-            if (dotIndex > 0) {
-                extension = originalName.substring(dotIndex);
-            } else {
-                extension = ".jpg";
-            }
-
-            String timestampStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-            String objectName = String.format("%s/alert_snapshot_%s_%s%s",
-                    folder, timestampStr, UUID.randomUUID().toString().substring(0, 8), extension);
-
-            String uploadUrl = minioClient.getPresignedObjectUrl(
-                    GetPresignedObjectUrlArgs.builder()
-                            .method(Method.PUT)
-                            .bucket(bucketName)
-                            .object(objectName)
-                            .expiry(expirySeconds, TimeUnit.SECONDS)
-                            .build()
-            );
-
-            String publicUrl = buildPublicUrl(objectName);
-
-            return PresignedUrlResponse.builder()
-                    .uploadUrl(uploadUrl)
-                    .publicUrl(publicUrl)
-                    .expiresIn(expirySeconds)
-                    .build();
-
-        } catch (Exception e) {
-            log.error("Lỗi khi sinh Presigned URL từ MinIO: {}", e.getMessage(), e);
-            throw new BadRequestException("Không thể tạo link upload hình ảnh: " + e.getMessage());
         }
     }
 

@@ -62,8 +62,6 @@ public class SecurityConfig {
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/health",
-                                "/media/**",
-                                "/api/v1/media/**",
                                 "/realtime/**",
                                 "/api/v1/realtime/**",
                                 "/ws/**",

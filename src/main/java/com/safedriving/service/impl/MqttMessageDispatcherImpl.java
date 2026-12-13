@@ -9,16 +9,21 @@ import com.safedriving.entity.HitlReviewCase;
 import com.safedriving.entity.SafetyAlertLog;
 import com.safedriving.entity.ShiftSession;
 import com.safedriving.entity.Staff;
+import com.safedriving.entity.Trip;
+import com.safedriving.entity.TripGpsTrack;
 import com.safedriving.entity.Vehicle;
 import com.safedriving.entity.enums.HitlStatus;
 import com.safedriving.entity.enums.IncidentSeverity;
 import com.safedriving.entity.enums.SafetyAlertType;
 import com.safedriving.entity.enums.ShiftStatus;
+import com.safedriving.entity.enums.TripStatus;
 import com.safedriving.repository.DeviceHeartbeatRepository;
 import com.safedriving.repository.DriverRepository;
 import com.safedriving.repository.HitlReviewCaseRepository;
 import com.safedriving.repository.SafetyAlertLogRepository;
 import com.safedriving.repository.ShiftSessionRepository;
+import com.safedriving.repository.TripGpsTrackRepository;
+import com.safedriving.repository.TripRepository;
 import com.safedriving.repository.VehicleRepository;
 import com.safedriving.service.MqttMessageDispatcher;
 import com.safedriving.service.SseBroadcasterService;
@@ -46,6 +51,17 @@ public class MqttMessageDispatcherImpl implements MqttMessageDispatcher {
     private final DeviceHeartbeatRepository deviceHeartbeatRepository;
     private final SseBroadcasterService sseBroadcasterService;
     private final com.safedriving.service.GeofenceService geofenceService;
+    private final TripRepository tripRepository;
+    private final TripGpsTrackRepository tripGpsTrackRepository;
+
+    // Cache chuyến đang chạy (IN_PROGRESS) của từng xe 30 giây, để lưu vết GPS mà không truy vấn chuyến mỗi tin
+    private final java.util.Map<String, CachedTrip> activeTripCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record CachedTrip(String tripId, long cachedAt) {
+        boolean isValid() {
+            return System.currentTimeMillis() - cachedAt < 30_000L;
+        }
+    }
 
     // Cache thông tin biển số và tên tài xế 30 giây để tránh query liên tục khi GPS gửi 1Hz
     private final java.util.Map<String, CachedVehicleInfo> vehicleCache = new java.util.concurrent.ConcurrentHashMap<>();
@@ -84,6 +100,13 @@ public class MqttMessageDispatcherImpl implements MqttMessageDispatcher {
         String vehicleId = root.path("vehicle_id").asText(null);
         if (vehicleId == null || vehicleId.isBlank()) {
             log.warn("Bỏ qua alert do không có vehicle_id");
+            return;
+        }
+
+        // Chống trùng: QoS 1 đảm bảo "ít nhất một lần" nên cùng một cảnh báo có thể tới hai lần
+        String eventId = root.path("event_id").asText(null);
+        if (eventId != null && !eventId.isBlank() && safetyAlertLogRepository.existsByEventId(eventId)) {
+            log.info("♻️ Bỏ qua cảnh báo trùng event_id={}", eventId);
             return;
         }
 
@@ -170,6 +193,7 @@ public class MqttMessageDispatcherImpl implements MqttMessageDispatcher {
                 .yawValue(yaw)
                 .perclosValue(perclos)
                 .snapshotUrl(snapshotUrl)
+                .eventId(eventId != null && !eventId.isBlank() ? eventId : null)
                 .isSynced(true)
                 .build();
 
@@ -194,6 +218,12 @@ public class MqttMessageDispatcherImpl implements MqttMessageDispatcher {
     }
 
     private void handleTelemetryMessage(JsonNode root) {
+        // Gói GPS do chính backend phát khi mô phỏng (GpsSimulationServiceImpl) đã được phát SSE
+        // và kiểm tra geofence ngay tại nguồn; bỏ qua để không xử lý lần hai.
+        if ("simulation".equals(root.path("source").asText(null))) {
+            return;
+        }
+
         try {
             if (root instanceof ObjectNode objectNode) {
                 String vehicleId = root.path("vehicle_id").asText(null);
@@ -242,11 +272,50 @@ public class MqttMessageDispatcherImpl implements MqttMessageDispatcher {
             Double speed = root.has("speed_kmh") ? root.get("speed_kmh").asDouble()
                     : (gpsNode.has("speed_kmh") ? gpsNode.get("speed_kmh").asDouble() : 0.0);
             if (vehicleId != null && lat != null && lng != null) {
+                saveGpsTrack(vehicleId, lat, lng, speed);
                 geofenceService.checkBlackspotGeofence(vehicleId, lat, lng, speed);
             }
         } catch (Exception e) {
             log.warn("Lỗi kiểm tra Geofence: {}", e.getMessage());
         }
+    }
+
+    /** Lưu vết GPS thật vào trip_gps_track nếu xe đang có chuyến IN_PROGRESS. */
+    private void saveGpsTrack(String vehicleKey, double lat, double lng, Double speedKmh) {
+        try {
+            String tripId = findActiveTripId(vehicleKey);
+            if (tripId == null) {
+                return;
+            }
+            Trip trip = tripRepository.getReferenceById(tripId);
+            tripGpsTrackRepository.save(TripGpsTrack.builder()
+                    .trip(trip)
+                    .latitude(lat)
+                    .longitude(lng)
+                    .speedKmh(speedKmh)
+                    .recordedAt(LocalDateTime.now())
+                    .build());
+        } catch (Exception e) {
+            log.warn("Lỗi lưu vết GPS: {}", e.getMessage());
+        }
+    }
+
+    private String findActiveTripId(String vehicleKey) {
+        CachedTrip cached = activeTripCache.get(vehicleKey);
+        if (cached != null && cached.isValid()) {
+            return cached.tripId();
+        }
+        String vehicleId = vehicleKey;
+        Optional<Vehicle> byPlate = vehicleRepository.findByPlateNumberAndIsDeletedFalse(vehicleKey);
+        if (byPlate.isPresent()) {
+            vehicleId = byPlate.get().getId();
+        }
+        String tripId = tripRepository
+                .findFirstByVehicleIdAndStatusAndIsDeletedFalseOrderByStartTimeDesc(vehicleId, TripStatus.IN_PROGRESS)
+                .map(Trip::getId)
+                .orElse(null);
+        activeTripCache.put(vehicleKey, new CachedTrip(tripId, System.currentTimeMillis()));
+        return tripId;
     }
 
     private void handleHeartbeatMessage(JsonNode root) {

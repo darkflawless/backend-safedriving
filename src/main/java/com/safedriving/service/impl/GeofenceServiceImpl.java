@@ -77,10 +77,17 @@ public class GeofenceServiceImpl implements GeofenceService {
 
             if (distanceMeters <= radius) {
                 String cooldownKey = vehicleId + "_" + spot.getId();
-                Long lastAlertTime = alertCooldownMap.get(cooldownKey);
-
-                if (lastAlertTime == null || (now - lastAlertTime) > COOLDOWN_MS) {
-                    alertCooldownMap.put(cooldownKey, now);
+                // compute() chạy nguyên tử trên từng khoá: hai luồng cùng kiểm tra một cặp (xe, điểm đen)
+                // thì chỉ một luồng được ghi thời điểm mới và phát cảnh báo.
+                boolean[] shouldAlert = {false};
+                alertCooldownMap.compute(cooldownKey, (k, last) -> {
+                    if (last == null || (now - last) > COOLDOWN_MS) {
+                        shouldAlert[0] = true;
+                        return now;
+                    }
+                    return last;
+                });
+                if (shouldAlert[0]) {
                     triggerBlackspotAlert(vehicleId, spot, distanceMeters, currentLat, currentLng, speedKmh);
                 }
             }
@@ -159,16 +166,15 @@ public class GeofenceServiceImpl implements GeofenceService {
 
             // 3. Bắn SSE Realtime xuống Web Dashboard
             sseBroadcasterService.broadcast("alert", alertPayload);
-            sseBroadcasterService.broadcast("geofence_warning", alertPayload);
 
-            // 4. Bắn MQTT thông báo xuống Điện thoại Android (AppDetect)
+            // 4. Bắn MQTT xuống đúng điện thoại của xe đó (App chỉ nghe topic riêng của xe mình).
+            // Xe gửi GPS bằng biển số thay vì id thì phát thêm lên topic theo đúng chuỗi xe đã dùng.
             String resolvedVehicleId = vehicle != null ? vehicle.getId() : vehicleId;
             String targetTopic = String.format("driverguard/warnings/%s", resolvedVehicleId);
             mqttPublisherService.publish(targetTopic, jsonPayload);
             if (!resolvedVehicleId.equals(vehicleId)) {
                 mqttPublisherService.publish(String.format("driverguard/warnings/%s", vehicleId), jsonPayload);
             }
-            mqttPublisherService.publish("driverguard/warnings/all", jsonPayload);
 
             log.info("📢 Đã phát cảnh báo Geofence thành công tới SSE và MQTT topic [{}]", targetTopic);
 

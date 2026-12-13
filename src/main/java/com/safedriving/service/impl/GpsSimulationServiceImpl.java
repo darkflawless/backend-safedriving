@@ -145,6 +145,9 @@ public class GpsSimulationServiceImpl implements GpsSimulationService {
             if (t.getDriver() != null && t.getDriver().getStaff() != null) {
                 activeDriverName = t.getDriver().getStaff().getLastName() + " " + t.getDriver().getStaff().getFirstName();
             }
+        } else {
+            log.warn("⚠️ [GpsSimulation] Chuyến {} không có trong DB: vẫn mô phỏng và cảnh báo, nhưng không lưu vết GPS",
+                    activeTripId);
         }
 
         double multiplier = (speedMultiplier != null && speedMultiplier > 0) ? speedMultiplier : 2.0;
@@ -259,6 +262,8 @@ public class GpsSimulationServiceImpl implements GpsSimulationService {
         telemetryPayload.put("step_index", idx);
         telemetryPayload.put("total_steps", waypoints.size());
         telemetryPayload.put("timestamp", System.currentTimeMillis());
+        // Đánh dấu nguồn: backend nhận lại chính gói này qua MQTT (subscribe driverguard/#) sẽ bỏ qua
+        telemetryPayload.put("source", "simulation");
 
         // 3. Phát sóng SSE xuống Web Dashboard (sự kiện 'gps')
         sseBroadcasterService.broadcast("gps", telemetryPayload);

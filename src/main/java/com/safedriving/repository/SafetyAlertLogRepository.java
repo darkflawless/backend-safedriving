@@ -14,4 +14,6 @@ public interface SafetyAlertLogRepository extends JpaRepository<SafetyAlertLog, 
     List<SafetyAlertLog> findByShiftIdOrderByTimestampDesc(String shiftId);
 
     List<SafetyAlertLog> findByDriverIdOrderByTimestampDesc(String driverId);
+
+    boolean existsByEventId(String eventId);
 }

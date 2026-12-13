@@ -4,6 +4,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Lớp đóng gói payload JSON chuẩn và gọi RealTimeHandler phát tới Web.
+ * Hiện chỉ dùng cho cảnh báo nồng độ cồn (IoT); GPS và vi phạm AI đi qua SSE.
  *
  * @author phanthuy0811
  */
@@ -14,30 +15,6 @@ public class RealTimeBroadcaster {
 
     public RealTimeBroadcaster(RealTimeHandler realTimeHandler) {
         this.realTimeHandler = realTimeHandler;
-    }
-
-    /** Gửi frame ảnh camera dạng Base64 đến Web Admin */
-    public void sendCameraFrame(Long driverId, String base64Image) {
-        String json = String.format(
-                "{\"type\":\"CAMERA_FRAME\",\"driverId\":%d,\"data\":\"%s\"}",
-                driverId, base64Image);
-        realTimeHandler.broadcastToWeb(json);
-    }
-
-    /** Gửi vị trí GPS */
-    public void sendGpsLocation(Long vehicleId, double lat, double lng) {
-        String json = String.format(
-                "{\"type\":\"GPS_LOCATION\",\"vehicleId\":%d,\"lat\":%.6f,\"lng\":%.6f}",
-                vehicleId, lat, lng);
-        realTimeHandler.broadcastToWeb(json);
-    }
-
-    /** Gửi cảnh báo buồn ngủ, cồn... */
-    public void sendAlert(Long driverId, String alertMsg) {
-        String json = String.format(
-                "{\"type\":\"ALERT\",\"driverId\":%d,\"message\":\"%s\"}",
-                driverId, alertMsg);
-        realTimeHandler.broadcastToWeb(json);
     }
 
     /** Gửi cảnh báo tài xế vi phạm nồng độ cồn trước chuyến đi */

@@ -18,8 +18,6 @@ import org.springframework.integration.mqtt.support.MqttHeaders;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
 
-import java.util.UUID;
-
 @Slf4j
 @Configuration
 @ConditionalOnProperty(name = "mqtt.enabled", havingValue = "true", matchIfMissing = true)
@@ -54,7 +52,9 @@ public class MqttConfig {
         if (password != null && !password.isBlank()) {
             options.setPassword(password.toCharArray());
         }
-        options.setCleanSession(true);
+        // Phiên bền (cleanSession=false) + clientId cố định: khi backend khởi động lại,
+        // EMQX giữ hộ các cảnh báo QoS 1 gửi tới trong lúc backend tắt rồi giao lại.
+        options.setCleanSession(false);
         options.setAutomaticReconnect(true);
         options.setConnectionTimeout(10);
         options.setKeepAliveInterval(30);
@@ -69,8 +69,8 @@ public class MqttConfig {
 
     @Bean
     public MessageProducer inboundMqttAdapter(MqttPahoClientFactory mqttClientFactory) {
-        String randomSuffix = UUID.randomUUID().toString().substring(0, 4);
-        String inboundClientId = String.format("%s_inbound_%s", clientId, randomSuffix);
+        // Tên cố định để EMQX nhận ra đúng phiên cũ (đổi qua biến MQTT_CLIENT_ID nếu chạy nhiều bản)
+        String inboundClientId = clientId + "_inbound";
 
         MqttPahoMessageDrivenChannelAdapter adapter =
                 new MqttPahoMessageDrivenChannelAdapter(inboundClientId, mqttClientFactory, defaultTopic);
@@ -101,8 +101,7 @@ public class MqttConfig {
     @Bean
     @ServiceActivator(inputChannel = "mqttOutboundChannel")
     public MessageHandler mqttOutboundHandler(MqttPahoClientFactory mqttClientFactory) {
-        String randomSuffix = UUID.randomUUID().toString().substring(0, 4);
-        String outboundClientId = String.format("%s_outbound_%s", clientId, randomSuffix);
+        String outboundClientId = clientId + "_outbound";
         org.springframework.integration.mqtt.outbound.MqttPahoMessageHandler messageHandler =
                 new org.springframework.integration.mqtt.outbound.MqttPahoMessageHandler(outboundClientId, mqttClientFactory);
         messageHandler.setAsync(true);

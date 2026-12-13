@@ -72,10 +72,3 @@ minio:
   access-key: ${MINIO_ACCESS_KEY:minioadmin}
   secret-key: ${MINIO_SECRET_KEY:minioadmin123}
   bucket-name: ${MINIO_BUCKET_NAME:driverguard-media}
-  expiry-seconds: ${MINIO_EXPIRY_SECONDS:3600}
-
-# UDP Server nhận stream từ camera thiết bị trên xe
-udp:
-  camera:
-    port: ${UDP_CAMERA_PORT:9090}         # Cổng nhận UDP từ App
-    buffer-size: ${UDP_BUFFER_SIZE:65507} # Kích thước buffer tối đa của UDP packet
