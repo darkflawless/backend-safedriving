@@ -134,7 +134,7 @@ class DriverServiceTest {
     }
 
     @Test
-    @DisplayName("createDriver - Thành công với đầy đủ quan hệ staff, vehicle, licenseClass")
+    @DisplayName("createDriver - Thành công với đầy đủ quan hệ staff, vehicle")
     void createDriver_Success() {
         DriverRequest request = DriverRequest.builder()
                 .hireDate(LocalDate.of(2023, 1, 15))
