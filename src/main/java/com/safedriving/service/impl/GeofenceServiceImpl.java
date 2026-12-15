@@ -49,6 +49,16 @@ public class GeofenceServiceImpl implements GeofenceService {
     private final Map<String, Long> alertCooldownMap = new ConcurrentHashMap<>();
     private static final long COOLDOWN_MS = 15_000L;
 
+    // Lọc theo hướng đi: chỉ cảnh báo khi xe đang lao vào LÕI vùng nguy hiểm,
+    // không cảnh báo khi xe chỉ đi sượt mép vòng tròn (vd đường song song cách điểm đen 150 m).
+    // Lõi = CORE_RATIO x bán kính (bán kính 200 m -> lõi 100 m).
+    private static final double CORE_RATIO = 0.5;
+    // Xe phải dịch chuyển ít nhất chừng này mới suy ra được hướng đi (tránh nhiễu GPS khi đứng yên).
+    private static final double MIN_MOVE_METERS = 2.0;
+    private static final double METERS_PER_DEG_LAT = 111_320.0;
+    // Vị trí trước đó của từng xe (lat, lng), dùng cùng vị trí hiện tại để suy ra hướng đi.
+    private final Map<String, double[]> lastPositionMap = new ConcurrentHashMap<>();
+
     @Override
     public List<AccidentBlackspot> getActiveBlackspots() {
         return accidentBlackspotRepository.findByIsActiveTrueAndIsDeletedFalse();
@@ -60,6 +70,18 @@ public class GeofenceServiceImpl implements GeofenceService {
         if (vehicleId == null || vehicleId.isBlank()) {
             return;
         }
+
+        // Cần 2 vị trí liên tiếp để biết xe đang đi về hướng nào.
+        double[] prev = lastPositionMap.get(vehicleId);
+        if (prev == null) {
+            lastPositionMap.put(vehicleId, new double[]{currentLat, currentLng});
+            return;
+        }
+        double moved = HaversineUtil.calculateDistanceMeters(prev[0], prev[1], currentLat, currentLng);
+        if (moved < MIN_MOVE_METERS) {
+            return; // gần như đứng yên: giữ vị trí cũ làm mốc, chưa suy ra được hướng
+        }
+        lastPositionMap.put(vehicleId, new double[]{currentLat, currentLng});
 
         List<AccidentBlackspot> blackspots = getActiveBlackspots();
         if (blackspots.isEmpty()) {
@@ -75,7 +97,8 @@ public class GeofenceServiceImpl implements GeofenceService {
 
             double radius = spot.getRadiusMeters() != null ? spot.getRadiusMeters() : 200.0;
 
-            if (distanceMeters <= radius) {
+            if (distanceMeters <= radius
+                    && isHeadingIntoCore(prev, currentLat, currentLng, spot, distanceMeters, radius * CORE_RATIO)) {
                 String cooldownKey = vehicleId + "_" + spot.getId();
                 // compute() chạy nguyên tử trên từng khoá: hai luồng cùng kiểm tra một cặp (xe, điểm đen)
                 // thì chỉ một luồng được ghi thời điểm mới và phát cảnh báo.
@@ -92,6 +115,40 @@ public class GeofenceServiceImpl implements GeofenceService {
                 }
             }
         }
+    }
+
+    /**
+     * Xe có đang lao vào lõi điểm đen không?
+     * Đổi toạ độ ra mét trên mặt phẳng tại chỗ xe (đủ chính xác trong vài trăm mét), lấy hướng đi
+     * = vị trí trước -> vị trí hiện tại, rồi tính: nếu cứ đi thẳng như vậy thì xe sẽ đi qua cách
+     * tâm điểm đen bao xa (khoảng cách vuông góc từ tâm tới đường đi).
+     * - Đã ở trong lõi: cảnh báo.
+     * - Tâm nằm phía sau (xe đang đi ra xa): không cảnh báo.
+     * - Tâm phía trước và đường đi cắt qua lõi: cảnh báo; chỉ sượt mép: không cảnh báo.
+     */
+    private boolean isHeadingIntoCore(double[] prev, double lat, double lng,
+                                      AccidentBlackspot spot, double distanceMeters, double coreMeters) {
+        if (distanceMeters <= coreMeters) {
+            return true;
+        }
+        double metersPerDegLng = METERS_PER_DEG_LAT * Math.cos(Math.toRadians(lat));
+        // Vector hướng đi (mét)
+        double dx = (lng - prev[1]) * metersPerDegLng;
+        double dy = (lat - prev[0]) * METERS_PER_DEG_LAT;
+        // Vector từ xe tới tâm điểm đen (mét)
+        double cx = (spot.getLongitude() - lng) * metersPerDegLng;
+        double cy = (spot.getLatitude() - lat) * METERS_PER_DEG_LAT;
+
+        double moveLen = Math.hypot(dx, dy);
+        if (moveLen == 0) {
+            return false;
+        }
+        double ahead = (cx * dx + cy * dy) / moveLen; // > 0: tâm nằm phía trước xe
+        if (ahead <= 0) {
+            return false;
+        }
+        double missDistance = Math.abs(cx * dy - cy * dx) / moveLen; // xe sẽ đi qua cách tâm bao xa
+        return missDistance <= coreMeters;
     }
 
     private void triggerBlackspotAlert(String vehicleId, AccidentBlackspot spot, double distanceMeters,
