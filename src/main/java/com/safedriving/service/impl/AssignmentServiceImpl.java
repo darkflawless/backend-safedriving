@@ -11,6 +11,7 @@ import com.safedriving.entity.enums.TripStatus;
 import com.safedriving.exception.BadRequestException;
 import com.safedriving.exception.ResourceNotFoundException;
 import com.safedriving.repository.AccountRepository;
+import com.safedriving.repository.AlcoholRecordRepository;
 import com.safedriving.repository.AssignmentRepository;
 import com.safedriving.repository.DriverRepository;
 import com.safedriving.repository.TripRepository;
@@ -35,6 +36,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final TripRepository tripRepository;
     private final DriverRepository driverRepository;
     private final AccountRepository accountRepository;
+    private final AlcoholRecordRepository alcoholRecordRepository;
 
     @Override
     public List<AssignmentResponse> getAll() {
@@ -60,7 +62,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     @Override
     public List<AssignmentResponse> getTodayByDriverId(String driverId, LocalDate date) {
         LocalDate targetDate = (date != null) ? date : LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
-        List<Assignment> assignments = assignmentRepository.findByDriverIdAndIsDeletedFalse(driverId);
+        List<Assignment> assignments = assignmentRepository.findByDriverIdAndIsDeletedFalseAndTripIsDeletedFalse(driverId);
 
         return assignments.stream()
                 .filter(a -> isAssignmentOnDate(a, targetDate))
@@ -94,7 +96,7 @@ public class AssignmentServiceImpl implements AssignmentService {
 
     @Override
     public List<AssignmentResponse> getHistoryByDriverId(String driverId, String status) {
-        List<Assignment> assignments = assignmentRepository.findByDriverIdAndIsDeletedFalse(driverId);
+        List<Assignment> assignments = assignmentRepository.findByDriverIdAndIsDeletedFalseAndTripIsDeletedFalse(driverId);
 
         return assignments.stream()
                 .filter(a -> {
@@ -126,35 +128,19 @@ public class AssignmentServiceImpl implements AssignmentService {
 
     private boolean isAssignmentOnDate(Assignment assignment, LocalDate targetDate) {
         Trip trip = assignment.getTrip();
-        if (trip != null) {
-            // 1. Nếu chuyến đang chạy (IN_PROGRESS), luôn hiển thị
-            if (trip.getStatus() == TripStatus.IN_PROGRESS) {
-                return true;
-            }
-            // 2. Chuyến đã hoàn thành hoặc đã hủy: chỉ hiện nếu bắt đầu đúng ngày hôm nay
-            if (trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED) {
-                if (trip.getStartTime() != null && trip.getStartTime().toLocalDate().isEqual(targetDate)) {
-                    return true;
-                }
-                if (trip.getPlannedStartTime() != null && trip.getPlannedStartTime().toLocalDate().isEqual(targetDate)) {
-                    return true;
-                }
-                return false;
-            }
-            // 3. Trùng ngày dự kiến xuất phát của chuyến đi
-            if (trip.getPlannedStartTime() != null && trip.getPlannedStartTime().toLocalDate().isEqual(targetDate)) {
-                return true;
-            }
-            // 4. Trùng ngày bắt đầu thực tế của chuyến đi
-            if (trip.getStartTime() != null && trip.getStartTime().toLocalDate().isEqual(targetDate)) {
-                return true;
-            }
+        if (trip == null) {
+            return false;
         }
-        // 5. Trùng đúng ngày được phân công (assignmentAt)
-        if (assignment.getAssignmentAt() != null && assignment.getAssignmentAt().toLocalDate().isEqual(targetDate)) {
+        if (trip.getStatus() == TripStatus.IN_PROGRESS) {
             return true;
         }
-        return false;
+        LocalDateTime plannedStart = trip.getPlannedStartTime();
+        if (plannedStart != null && targetDate.equals(plannedStart.toLocalDate())) {
+            return true;
+        }
+        LocalDateTime actualStart = trip.getStartTime();
+        return actualStart != null && targetDate.equals(actualStart.toLocalDate())
+                && (plannedStart == null || trip.getStatus() == TripStatus.COMPLETED || trip.getStatus() == TripStatus.CANCELLED);
     }
 
     private LocalDateTime getSortTime(Assignment assignment) {
@@ -344,7 +330,16 @@ public class AssignmentServiceImpl implements AssignmentService {
                 .plannedEndTime(trip != null ? trip.getPlannedEndTime() : null)
                 .startTime(trip != null ? trip.getStartTime() : null)
                 .endTime(trip != null ? trip.getEndTime() : null)
+                .canResumeWithoutVerification(canResumeWithoutVerification(trip, driver))
                 .note(trip != null ? trip.getNote() : null)
                 .build();
+    }
+
+    private boolean canResumeWithoutVerification(Trip trip, Driver driver) {
+        return trip != null && !Boolean.TRUE.equals(trip.getIsDeleted()) && trip.getStatus() == TripStatus.IN_PROGRESS
+                && driver != null && trip.getDriver() != null && driver.getId().equals(trip.getDriver().getId())
+                && alcoholRecordRepository.findFirstByTripIdAndDriverIdOrderByIdDesc(trip.getId(), driver.getId())
+                        .filter(record -> record.getAlcoholLevel().signum() == 0)
+                        .isPresent();
     }
 }
